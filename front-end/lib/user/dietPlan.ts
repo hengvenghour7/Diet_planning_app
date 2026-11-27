@@ -2,11 +2,12 @@ import { api } from "@/lib/api"
 
 type Consumables = {
     name: string,
-    code: string
+    code: string,
+    nutriments?: NutrimentType[]
 }
 type DietProp = {
     name: string,
-    consumables: Consumables[]
+    consumables?: Consumables[]
 }
 
 type NutrimentType = {
@@ -71,7 +72,8 @@ export type {
     ExternalConsumable,
     ExternalConsumables,
     ConsumableRequest,
-    CreateTableRequestType
+    CreateTableRequestType,
+    NutrimentType
 }
 
 export {
