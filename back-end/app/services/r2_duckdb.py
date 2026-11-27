@@ -32,8 +32,9 @@ def sql_string(value: str) -> str:
 # Keep DuckDB's memory use within a small hosted instance's limits.
 os.makedirs("./tmp", exist_ok=True)
 conn = duckdb.connect()
-conn.execute("SET memory_limit='400MB'")
-conn.execute("SET temp_directory='./tmp'")
+# conn.execute("SET memory_limit='400MB'")
+conn.execute("SET memory_limit = '200MB'")
+# conn.execute("SET temp_directory='./tmp'")
 
 conn.execute("INSTALL httpfs")
 conn.execute("LOAD httpfs")
