@@ -1,3 +1,4 @@
+
 import os
 
 import duckdb
@@ -16,8 +17,8 @@ missing_settings = [
         "ACCESS_KEY_ID": ACCESS_KEY_ID,
         "SECRET_ACCESS_KEY": SECRET_ACCESS_KEY,
     }.items()
-    if not value
 ]
+
 if missing_settings:
     raise RuntimeError(
         "Missing required R2 environment variables: " + ", ".join(missing_settings)
@@ -29,15 +30,22 @@ def sql_string(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-# Keep DuckDB's memory use within a small hosted instance's limits.
-os.makedirs("./tmp", exist_ok=True)
-conn = duckdb.connect()
-# conn.execute("SET memory_limit='400MB'")
-conn.execute("SET memory_limit = '200MB'")
-# conn.execute("SET temp_directory='./tmp'")
+# DuckDB configuration for a memory-constrained server
+TEMP_DIR = os.path.abspath("./tmp/duckdb_spill")
+os.makedirs(TEMP_DIR, exist_ok=True)
 
+conn = duckdb.connect()
+
+conn.execute("SET threads = 1")
+conn.execute("SET preserve_insertion_order = false")
+conn.execute("SET memory_limit = '120MB'")
+conn.execute(f"SET temp_directory = {sql_string(TEMP_DIR)}")
+conn.execute("SET max_temp_directory_size = '1GB'")
+
+# Load the Cloudflare R2 extension
 conn.execute("INSTALL httpfs")
 conn.execute("LOAD httpfs")
+
 conn.execute(
     f"""
     CREATE OR REPLACE SECRET r2_secret (
@@ -53,16 +61,20 @@ FOOD_PARQUET = "r2://dietplan/food.parquet"
 
 
 def _fetch_foods(where_clause: str, parameters: list, limit: int, offset: int):
-    """Fetch food rows directly from R2 without a local generated index."""
-    return conn.execute(
-        f"""
+    """Fetch a limited number of food rows from R2."""
+
+    if limit < 1 or offset < 0:
+        raise ValueError("limit must be positive and offset cannot be negative")
+
+    query = f"""
         SELECT
             code,
             product_name[1].text AS product,
             allergens_tags AS allergies,
+
             list_transform(
                 nutriments,
-                lambda item : struct_pack(
+                lambda item: struct_pack(
                     name := item.name,
                     value := item.value,
                     value_100g := item."100g",
@@ -74,45 +86,27 @@ def _fetch_foods(where_clause: str, parameters: list, limit: int, offset: int):
                     prepared_unit := item.prepared_unit
                 )
             ) AS nutriments
+
         FROM read_parquet('{FOOD_PARQUET}') AS food
+
         WHERE {where_clause}
-        ORDER BY code
+
         LIMIT ? OFFSET ?
-        """,
-        [*parameters, limit, offset],
+    """
+
+    return conn.execute(
+        query,
+        [*parameters, limit, offset]
     ).fetchdf()
 
 
 def getDataFromFoodFile(limit: int, offset: int):
-
-    result = conn.execute("""
-        SELECT
-            code,
-            product_name[1].text AS product,
-            allergens_tags AS allergies,
-
-            list_transform(
-                nutriments,
-                lambda item : struct_pack(
-                    name := item.name,
-                    value := item.value,
-                    value_100g := item."100g",
-                    serving := item.serving,
-                    unit := item.unit,
-                    prepared_value := item.prepared_value,
-                    prepared_100g := item.prepared_100g,
-                    prepared_serving := item.prepared_serving,
-                    prepared_unit := item.prepared_unit
-                )
-            ) AS nutriments
-
-        FROM read_parquet('r2://dietplan/food.parquet')
-
-        LIMIT ? OFFSET ?
-
-    """, [limit, offset]).fetchdf()
-
-    return result
+    return _fetch_foods(
+        "TRUE",
+        [],
+        limit,
+        offset
+    )
 
 
 def filterBoxes(trait: str, limit: int, offset: int):
@@ -120,7 +114,7 @@ def filterBoxes(trait: str, limit: int, offset: int):
         "len(list_filter(nutriments, item -> item.name ILIKE '%' || ? || '%')) > 0",
         [trait],
         limit,
-        offset,
+        offset
     )
 
 
@@ -129,7 +123,7 @@ def searchField(string: str, limit: int, offset: int):
         "product_name[1].text ILIKE '%' || ? || '%'",
         [string],
         limit,
-        offset,
+        offset
     )
 
 
