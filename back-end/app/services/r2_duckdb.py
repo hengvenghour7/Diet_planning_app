@@ -1,4 +1,3 @@
-
 import os
 from pathlib import Path
 
@@ -12,16 +11,20 @@ from dotenv import load_dotenv
 
 def find_env_file() -> Path:
     """Find .env by searching this file's parent directories."""
-
     for directory in Path(__file__).resolve().parents:
         env_file = directory / ".env"
-
         if env_file.is_file():
             return env_file
 
     raise FileNotFoundError(
         "Could not find .env in this file's parent directories."
     )
+
+
+def sql_string(value: str | Path) -> str:
+    """Quote a value safely as a DuckDB SQL string literal."""
+    escaped = str(value).replace("'", "''")
+    return f"'{escaped}'"
 
 
 ENV_PATH = find_env_file()
@@ -49,46 +52,23 @@ if missing_settings:
 
 
 # --------------------------------------------------
-# DUCKDB CONFIGURATION
+# DUCKDB AND R2 CONFIGURATION
 # --------------------------------------------------
 
 BASE_DIR = Path(__file__).resolve().parent
-
-def sql_string(value: str) -> str:
-    """Escape a value for use as a SQL string literal."""
-    return "'" + value.replace("'", "''") + "'"
-
 TEMP_DIR = BASE_DIR / "tmp" / "duckdb_spill"
 TEMP_DIR.mkdir(parents=True, exist_ok=True)
 
-conn = duckdb.connect()
-
-# DuckDB configuration
-conn = duckdb.connect()
+# This is an in-memory connection; it does not create a local .duckdb file.
+conn = duckdb.connect(":memory:")
 
 conn.execute("SET threads = 1")
 conn.execute("SET preserve_insertion_order = false")
-
-# Increase DuckDB's managed memory limit
-conn.execute("SET memory_limit = '256MB'")
-
-# Allow DuckDB to spill intermediate data to disk
-conn.execute(f"SET temp_directory = {sql_string(str(TEMP_DIR))}")
+conn.execute(f"SET temp_directory = {sql_string(TEMP_DIR)}")
 conn.execute("SET max_temp_directory_size = '2GB'")
 
-# Load HTTPFS extension
 conn.execute("INSTALL httpfs")
 conn.execute("LOAD httpfs")
-
-
-# --------------------------------------------------
-# CLOUDFLARE R2 CONNECTION
-# --------------------------------------------------
-
-def sql_string(value: str) -> str:
-    """Safely escape SQL string values."""
-    return "'" + value.replace("'", "''") + "'"
-
 
 conn.execute(
     f"""
@@ -101,7 +81,7 @@ conn.execute(
     """
 )
 
-FOOD_PARQUET = "r2://dietplan/food.parquet"
+FOOD_PARQUET = "r2://dietplan/food_sample.parquet"
 
 
 # --------------------------------------------------
@@ -112,14 +92,9 @@ def _fetch_foods(
     where_clause: str,
     parameters: list,
     limit: int,
-    offset: int
+    offset: int,
 ):
-    """
-    Fetch food records from Cloudflare R2.
-
-    Results are paginated to avoid loading the entire
-    Parquet dataset into application memory.
-    """
+    """Fetch a page of foods from the Parquet file in R2."""
 
     if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
         raise ValueError("limit must be a positive integer")
@@ -130,49 +105,31 @@ def _fetch_foods(
     query = f"""
         SELECT
             code,
-
-            product_name[1].text AS product,
-
-            allergens_tags AS allergies,
-
-            list_transform(
-                nutriments,
-                item -> struct_pack(
-                    name := item.name,
-                    value := item.value,
-                    value_100g := item."100g",
-                    serving := item.serving,
-                    unit := item.unit,
-                    prepared_value := item.prepared_value,
-                    prepared_100g := item.prepared_100g,
-                    prepared_serving := item.prepared_serving,
-                    prepared_unit := item.prepared_unit
-                )
-            ) AS nutriments
-
-        FROM read_parquet('{FOOD_PARQUET}') AS food
-
+            product,
+            CAST(NULL AS VARCHAR[]) AS allergies,
+            nutriments
+        FROM read_parquet({sql_string(FOOD_PARQUET)}) AS food
         WHERE {where_clause}
-
         LIMIT ? OFFSET ?
     """
 
     return conn.execute(
         query,
-        [*parameters, limit, offset]
+        [*parameters, limit, offset],
     ).fetchdf()
 
 
 # --------------------------------------------------
-# GET ALL FOODS (PAGINATED)
+# GET FOODS
 # --------------------------------------------------
 
 def getDataFromFoodFile(limit: int = 20, offset: int = 0):
+    """Return a page of foods."""
     return _fetch_foods(
         where_clause="TRUE",
         parameters=[],
         limit=limit,
-        offset=offset
+        offset=offset,
     )
 
 
@@ -183,8 +140,10 @@ def getDataFromFoodFile(limit: int = 20, offset: int = 0):
 def filterBoxes(
     trait: str,
     limit: int = 20,
-    offset: int = 0
+    offset: int = 0,
 ):
+    """Return foods whose nutriments include the requested trait."""
+
     if not trait or not trait.strip():
         raise ValueError("Nutrient trait cannot be empty")
 
@@ -199,52 +158,55 @@ def filterBoxes(
         """,
         parameters=[trait.strip()],
         limit=limit,
-        offset=offset
+        offset=offset,
     )
 
 
 # --------------------------------------------------
-# SEARCH FOOD BY PRODUCT NAME
+# SEARCH BY PRODUCT NAME
 # --------------------------------------------------
 
 def searchField(
     string: str,
     limit: int = 20,
-    offset: int = 0
+    offset: int = 0,
 ):
+    """Search products by name."""
     if not string or not string.strip():
         raise ValueError("Search string cannot be empty")
 
     return _fetch_foods(
-        where_clause="""
-            product_name[1].text ILIKE '%' || ? || '%'
-        """,
+        where_clause="product ILIKE '%' || ? || '%'",
         parameters=[string.strip()],
         limit=limit,
-        offset=offset
+        offset=offset,
     )
 
 
 # --------------------------------------------------
-# TEST FUNCTIONS
+# TEST HELPERS
 # --------------------------------------------------
 
 def testFilterBoxes(limit: int = 20, offset: int = 0):
     return filterBoxes(
         trait="sugars",
         limit=limit,
-        offset=offset
+        offset=offset,
     )
 
 
 def testR2Connection():
-    """Test whether DuckDB can read the R2 Parquet file."""
-
+    """Return the number of rows in the R2 Parquet file."""
     result = conn.execute(
         f"""
         SELECT COUNT(*)
-        FROM read_parquet('{FOOD_PARQUET}')
+        FROM read_parquet({sql_string(FOOD_PARQUET)})
         """
     ).fetchone()
 
     return result[0]
+
+
+def close_connection():
+    """Close the DuckDB connection when the app shuts down."""
+    conn.close()
