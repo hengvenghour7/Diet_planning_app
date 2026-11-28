@@ -225,7 +225,7 @@ class Facade:
             return existingConsumables
     
     def get_consumable_from_external_file(self):
-        result = getDataFromFoodFile(50, 5)
+        result = getDataFromFoodFile(1, 0)
         print("---new data testttt--")
         # for index, row in result.iterrows():
         #     print(row["brands_tags"])
