@@ -54,17 +54,27 @@ if missing_settings:
 
 BASE_DIR = Path(__file__).resolve().parent
 
+def sql_string(value: str) -> str:
+    """Escape a value for use as a SQL string literal."""
+    return "'" + value.replace("'", "''") + "'"
+
 TEMP_DIR = BASE_DIR / "tmp" / "duckdb_spill"
 TEMP_DIR.mkdir(parents=True, exist_ok=True)
 
 conn = duckdb.connect()
 
-# Memory-constrained configuration
+# DuckDB configuration
+conn = duckdb.connect()
+
 conn.execute("SET threads = 1")
 conn.execute("SET preserve_insertion_order = false")
-conn.execute("SET memory_limit = '120MB'")
-conn.execute(f"SET temp_directory = '{TEMP_DIR.as_posix()}'")
-conn.execute("SET max_temp_directory_size = '1GB'")
+
+# Increase DuckDB's managed memory limit
+conn.execute("SET memory_limit = '256MB'")
+
+# Allow DuckDB to spill intermediate data to disk
+conn.execute(f"SET temp_directory = {sql_string(str(TEMP_DIR))}")
+conn.execute("SET max_temp_directory_size = '2GB'")
 
 # Load HTTPFS extension
 conn.execute("INSTALL httpfs")
