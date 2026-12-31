@@ -3,9 +3,11 @@ import { useState } from "react"
 import Link from "next/link"
 import Button from "@/app/components/button"
 import { api } from "@/lib/api"
-import { redirect } from "next/navigation"
+import { useRouter } from "next/navigation"
 
 export default function LoginPage() {
+    const router = useRouter()
+    const [loginError, setLoginError] = useState("")
 
     // Stores value entered in form fields
 
@@ -42,10 +44,16 @@ export default function LoginPage() {
     }
 
     const onSubmitLogin = async () => {
-        const response = await api.post("/api/v1/users/login", formData);
-        localStorage.setItem('access_token', response.data);
-        if (response) {
-            redirect("/user/dietPlan")
+        setLoginError("")
+        try {
+            const response = await api.post("/api/v1/users/login", formData)
+            localStorage.setItem("access_token", response.data)
+            const returnTo = new URLSearchParams(window.location.search).get("returnTo")
+            const destination = returnTo && /^\/user(?:\/|\?|$)/.test(returnTo) && !returnTo.includes("\\")
+                ? returnTo : "/user/dietPlan"
+            router.replace(destination)
+        } catch {
+            setLoginError("Unable to log in. Please check your credentials and try again.")
         }
     }
 
@@ -78,6 +86,7 @@ export default function LoginPage() {
                     if (usernameError || passwordError) {
                         return
                     }
+                    void onSubmitLogin()
                 }}>
 
                     {/* Username field */}
@@ -172,7 +181,8 @@ export default function LoginPage() {
                         </div>
                     </div>
 
-                    <Button onClick={onSubmitLogin}>Log In</Button>
+                    {loginError && <p role="alert" className="text-sm text-red-600">{loginError}</p>}
+                    <Button type="submit">Log In</Button>
 
                     <p className="mt-5 text-center text-sm text-gray-600">
                         Don't have an account?{" "}

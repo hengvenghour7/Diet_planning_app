@@ -35,7 +35,11 @@ def create_app():
     app.include_router(consumables_router, prefix="/api/v1/consumables")
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=[
+            "http://localhost:3000",
+            "https://your-frontend.vercel.app",
+            "https://front-end.hengvenghour7.workers.dev",
+        ],
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

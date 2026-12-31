@@ -1,16 +1,74 @@
 import os
+from pathlib import Path
+
 import duckdb
 import shutil
 
 from dotenv import load_dotenv
 
-load_dotenv()
 
-# Raw DuckDB connection (not SQLAlchemy)
-conn = duckdb.connect()
-conn.execute("SET memory_limit='12GB'")
-conn.execute("SET temp_directory='./tmp'")
-# Enable HTTPFS for S3/R2
+# --------------------------------------------------
+# ENVIRONMENT CONFIGURATION
+# --------------------------------------------------
+
+def find_env_file() -> Path:
+    """Find .env by searching this file's parent directories."""
+    for directory in Path(__file__).resolve().parents:
+        env_file = directory / ".env"
+        if env_file.is_file():
+            return env_file
+
+    raise FileNotFoundError(
+        "Could not find .env in this file's parent directories."
+    )
+
+
+def sql_string(value: str | Path) -> str:
+    """Quote a value safely as a DuckDB SQL string literal."""
+    escaped = str(value).replace("'", "''")
+    return f"'{escaped}'"
+
+
+ENV_PATH = find_env_file()
+load_dotenv(ENV_PATH)
+
+ACCOUNT_ID = os.getenv("ACCOUNT_ID")
+ACCESS_KEY_ID = os.getenv("ACCESS_KEY_ID")
+SECRET_ACCESS_KEY = os.getenv("SECRET_ACCESS_KEY")
+
+missing_settings = [
+    name
+    for name, value in {
+        "ACCOUNT_ID": ACCOUNT_ID,
+        "ACCESS_KEY_ID": ACCESS_KEY_ID,
+        "SECRET_ACCESS_KEY": SECRET_ACCESS_KEY,
+    }.items()
+    if not value
+]
+
+if missing_settings:
+    raise RuntimeError(
+        "Missing R2 environment variables: "
+        + ", ".join(missing_settings)
+    )
+
+
+# --------------------------------------------------
+# DUCKDB AND R2 CONFIGURATION
+# --------------------------------------------------
+
+BASE_DIR = Path(__file__).resolve().parent
+TEMP_DIR = BASE_DIR / "tmp" / "duckdb_spill"
+TEMP_DIR.mkdir(parents=True, exist_ok=True)
+
+# This is an in-memory connection; it does not create a local .duckdb file.
+conn = duckdb.connect(":memory:")
+
+conn.execute("SET threads = 1")
+conn.execute("SET preserve_insertion_order = false")
+conn.execute(f"SET temp_directory = {sql_string(TEMP_DIR)}")
+conn.execute("SET max_temp_directory_size = '2GB'")
+
 conn.execute("INSTALL httpfs")
 conn.execute("LOAD httpfs")
 
