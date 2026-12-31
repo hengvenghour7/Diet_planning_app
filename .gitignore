@@ -5,3 +5,5 @@ venv/
 local.duckdb*
 back-end/app/data/
 *.parquet
+.env
+.env.*

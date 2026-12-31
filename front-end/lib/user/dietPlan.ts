@@ -26,6 +26,7 @@ type ProductName = {
     text: string
 }
 type ExternalConsumable = {
+    dataAmount?: number,
     code: string,
     ingredients: string,
     ingredients_text: {

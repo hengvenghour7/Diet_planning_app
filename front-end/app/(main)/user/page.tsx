@@ -4,6 +4,9 @@ import { useState, useEffect } from "react";
 import { api } from "@/lib/api";
 import { getUserIdFromToken } from "@/lib/auth";
 import DietPlanCard from "@/app/components/dietPlanCard";
+import GoogleMap from "@/app/components/googleMap";
+import Button from "@/app/components/button";
+import MuiButton from "@mui/material/Button";
 
 type UserProfile = {
   id: string;
@@ -16,10 +19,33 @@ type UserProfile = {
   created_at: string;
   updated_at: string;
 };
+type Coordinates = {
+  lat: number;
+  lng: number;
+};
+type Restaurant = {
+  name:string;
+  description?: string;
+  coordinate: Coordinates;
+}
 
 export default function User() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [dietPlans, setDietPlans] = useState<any[]>([]);
+  const [restuarantList, setRestuarantList] = useState<Restaurant[]>([]);
+
+  const [coordinates, setCoordinates] = useState<
+  Coordinates
+ | null>(null);
+
+  const addRestaurant = (name:string, description:string , coordinate: Coordinates | null) => {
+    if (coordinates == undefined || coordinates == null) return;
+    setRestuarantList((prev) => ([...prev, {
+      name:name,
+      description: description,
+      coordinate: coordinate
+    }]));
+  }
 
   useEffect(() => {
     const fetchProfile = async () => {
@@ -118,6 +144,37 @@ export default function User() {
           </div>
         </div>
       </div>
+      {/* <div>
+        <h2 className="mb-4 text-xl font-semibold text-gray-900">
+          Favorite Restaurant
+        </h2>
+        <div className="grid grid-cols-3 mb-8">
+          <div className="col-span-1">
+            <p>Restaurant list here</p>
+            <MuiButton 
+              variant="contained" 
+              color="success" 
+              onClick={() => addRestaurant("Pork shop", "Best restaurant" ,coordinates)}
+            >
+              Add Your favorite Here
+            </MuiButton>
+            {restuarantList.map((restaurant, index) => (
+              <div key={index}>
+
+                <p >{restaurant.name}</p>
+                <p >{restaurant.coordinate.lat}</p>
+              </div>
+            ))}
+          </div>
+          <div className="col-span-2">
+            <GoogleMap onLocationSelect={(coordinates) => {
+              console.log(coordinates.lat);
+              console.log(coordinates.lng);
+              setCoordinates(coordinates);
+            }}></GoogleMap>
+          </div>
+        </div>
+      </div> */}
       <div className="mb-8">
         <h2 className="mb-4 text-xl font-semibold text-gray-900">
           My Diet Plans

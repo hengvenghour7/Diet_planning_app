@@ -2,6 +2,8 @@ import os
 from pathlib import Path
 
 import duckdb
+import shutil
+
 from dotenv import load_dotenv
 
 
@@ -70,143 +72,145 @@ conn.execute("SET max_temp_directory_size = '2GB'")
 conn.execute("INSTALL httpfs")
 conn.execute("LOAD httpfs")
 
-conn.execute(
-    f"""
+ACCOUNT_ID = os.getenv("ACCOUNT_ID_2")
+ACCESS_KEY_ID = os.getenv("ACCESS_KEY_ID_2")
+SECRET_ACCESS_KEY = os.getenv("SECRET_ACCESS_KEY_2")
+
+# ︾ Creating the database as an index for performence ︾
+# if not os.path.exists("nutriment_index.parquet"):
+#     print("Generating nutriment_index")
+#     conn.execute("""
+#         COPY (
+#         SELECT
+#             code,
+#             product_name[1].text AS product,
+#             allergens_tags AS allergies,
+#             {
+#                 'name': item.name,
+#                 'value': item.value,
+#                 'value_100g': item."100g",
+#                 'serving': item.serving,
+#                 'unit': item.unit,
+#                 'prepared_value': item.prepared_value,
+#                 'prepared_100g': item.prepared_100g,
+#                 'prepared_serving': item.prepared_serving,
+#                 'prepared_unit': item.prepared_unit,
+#             } AS item,
+#         FROM read_parquet('../back-end/app/data/food.parquet'),
+#         UNNEST(nutriments) AS t(item),
+#         )
+#         TO 'nutriment_index.parquet'
+#         (FORMAT PARQUET)
+#     """
+#     )
+
+# Configure Cloudflare R2
+conn.execute("""
     CREATE OR REPLACE SECRET r2_secret (
         TYPE R2,
-        KEY_ID {sql_string(ACCESS_KEY_ID)},
-        SECRET {sql_string(SECRET_ACCESS_KEY)},
-        ACCOUNT_ID {sql_string(ACCOUNT_ID)}
+        KEY_ID $key_id,
+        SECRET $secret_key,
+        REGION 'auto',
+        ENDPOINT $endpoint,
+        URL_STYLE 'path'
     )
-    """
+""", {
+    "key_id": ACCESS_KEY_ID,
+    "secret_key": SECRET_ACCESS_KEY,
+    "endpoint": f"{ACCOUNT_ID}.r2.cloudflarestorage.com"
+})
+
+print(
+    conn.execute(
+        "SELECT current_setting('memory_limit')"
+    ).fetchall()
 )
+def getDataFromFoodFile(limit: int, offset: int):
 
-FOOD_PARQUET = "r2://dietplan/food_sample.parquet"
+    BATCH_SIZE:int = 100000
+    
+    queryOffset: int = offset%BATCH_SIZE
+    segmentIndex: int = int((offset)/BATCH_SIZE)
+
+    # COUNT(*) OVER() as dataAmount, for entire file row count
+    result = conn.execute("""
+                SELECT
+                code,
+                product_name[1].text AS product,
+                list_transform(nutriments, lambda item: {
+                'name': item.name,
+                'value': item.value,
+                'value_100g': item."100g",
+                'serving': item.serving,
+                'unit': item.unit,
+                'prepared_value': item.prepared_value,
+                'prepared_100g': item.prepared_100g,
+                'prepared_serving': item.prepared_serving,
+                'prepared_unit': item.prepared_unit,
+                }) AS nutriments,
+                FROM read_parquet('r2://dietplan-segments/data_' || ? || '.parquet')
+                LIMIT ? OFFSET ?
+            """, [str(segmentIndex) , limit, queryOffset]).fetchdf()
+    return result
+# product_name, code, ingredients_text, nutriments, ingredients
 
 
-# --------------------------------------------------
-# COMMON FOOD QUERY
-# --------------------------------------------------
-
-def _fetch_foods(
-    where_clause: str,
-    parameters: list,
-    limit: int,
-    offset: int,
-):
-    """Fetch a page of foods from the Parquet file in R2."""
-
-    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
-        raise ValueError("limit must be a positive integer")
-
-    if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
-        raise ValueError("offset must be a non-negative integer")
-
-    query = f"""
+# For filtering. Checkboxes, dropdown filtering functions (all the visual logic is of course in the frontend)
+def filterBoxes(trait: str, limit: int, offset: int):
+# Filter Logic based on nutriments properties
+    result = conn.execute(f"""
         SELECT
             code,
             product,
-            CAST(NULL AS VARCHAR[]) AS allergies,
-            nutriments
-        FROM read_parquet({sql_string(FOOD_PARQUET)}) AS food
-        WHERE {where_clause}
-        LIMIT ? OFFSET ?
-    """
+            allergies,
+            list(item) AS nutriments
+        FROM read_parquet('nutriment_index.parquet')
+        WHERE code IN (
+            SELECT code
+            FROM read_parquet('nutriment_index.parquet')
+            WHERE item.name ILIKE '%{trait}%'
+            )
+        GROUP BY code, product, allergies
+        LIMIT {limit} OFFSET {offset}    
+        """).fetchdf()
+    return result
 
-    return conn.execute(
-        query,
-        [*parameters, limit, offset],
-    ).fetchdf()
+def searchField(string: str, limit: int, offset: int):
+# Search Logic based on product_name text
+    res = conn.execute(f"""
+        SELECT 
+            code,
+            product_name[1].text AS product,
+            allergens_tags AS allergies,
+            {
+                'name': item.name,
+                'value': item.value,
+                'value_100g': item."100g",
+                'serving': item.serving,
+                'unit': item.unit,
+                'prepared_value': item.prepared_value,
+                'prepared_100g': item.prepared_100g,
+                'prepared_serving': item.prepared_serving,
+                'prepared_unit': item.prepared_unit,
+            } AS item,
+        FROM read_parquet('nutriment_index.parquet')
+        WHERE product ILIKE '%{string}%'
+        GROUP BY code, product, allergies
+        LIMIT {limit} OFFSET {offset}
+    """).fetchdf()
+    return res
 
+def testFilterBoxes(limit: int, offset: int):
+# Filter Logic based on nutriments properties
+    result = conn.execute(f"""
+        SELECT *
+        FROM read_parquet('nutriment_index.parquet')
+        WHERE code IN (
+            SELECT code
+            FROM read_parquet('nutriment_index.parquet')
+            WHERE nutriments_name ILIKE '%sugars%'
+            )
+        LIMIT {limit} OFFSET {offset}    
+    """).fetchdf()
 
-# --------------------------------------------------
-# GET FOODS
-# --------------------------------------------------
-
-def getDataFromFoodFile(limit: int = 20, offset: int = 0):
-    """Return a page of foods."""
-    return _fetch_foods(
-        where_clause="TRUE",
-        parameters=[],
-        limit=limit,
-        offset=offset,
-    )
-
-
-# --------------------------------------------------
-# FILTER BY NUTRIENT
-# --------------------------------------------------
-
-def filterBoxes(
-    trait: str,
-    limit: int = 20,
-    offset: int = 0,
-):
-    """Return foods whose nutriments include the requested trait."""
-
-    if not trait or not trait.strip():
-        raise ValueError("Nutrient trait cannot be empty")
-
-    return _fetch_foods(
-        where_clause="""
-            len(
-                list_filter(
-                    nutriments,
-                    item -> item.name ILIKE '%' || ? || '%'
-                )
-            ) > 0
-        """,
-        parameters=[trait.strip()],
-        limit=limit,
-        offset=offset,
-    )
-
-
-# --------------------------------------------------
-# SEARCH BY PRODUCT NAME
-# --------------------------------------------------
-
-def searchField(
-    string: str,
-    limit: int = 20,
-    offset: int = 0,
-):
-    """Search products by name."""
-    if not string or not string.strip():
-        raise ValueError("Search string cannot be empty")
-
-    return _fetch_foods(
-        where_clause="product ILIKE '%' || ? || '%'",
-        parameters=[string.strip()],
-        limit=limit,
-        offset=offset,
-    )
-
-
-# --------------------------------------------------
-# TEST HELPERS
-# --------------------------------------------------
-
-def testFilterBoxes(limit: int = 20, offset: int = 0):
-    return filterBoxes(
-        trait="sugars",
-        limit=limit,
-        offset=offset,
-    )
-
-
-def testR2Connection():
-    """Return the number of rows in the R2 Parquet file."""
-    result = conn.execute(
-        f"""
-        SELECT COUNT(*)
-        FROM read_parquet({sql_string(FOOD_PARQUET)})
-        """
-    ).fetchone()
-
-    return result[0]
-
-
-def close_connection():
-    """Close the DuckDB connection when the app shuts down."""
-    conn.close()
+    return result

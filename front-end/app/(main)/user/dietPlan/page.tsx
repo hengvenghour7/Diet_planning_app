@@ -7,6 +7,7 @@ import Link from "next/link";
 import Button from "@mui/material/Button";
 import Consumable from "@/app/components/consumable";
 import Divider from '@mui/material/Divider';
+import PositionedSnackbar from "../../components/landingPage/PositionedSnackbar";
 
 import type {
   DietProp,
@@ -19,8 +20,10 @@ import { getDietPlan, getExternalConsumables } from "@/lib/user/dietPlan";
 import { Field } from "@base-ui/react/field";
 import useAnimatedRemoval from "@/hooks/useAnimatedRemoval";
 import styles from "./index.module.css";
+import { log } from "node:console";
+import axios, { AxiosInstance, isAxiosError } from "axios";
 
-export function DietPlanForm() {
+export function DietPlanForm({setPlan}: {setPlan: () => void}) {
   const [selectedConsumables, setSelectedConsumables] = useState<
     ExternalConsumable[]
   >([]);
@@ -42,7 +45,7 @@ export function DietPlanForm() {
     (externalConsumablesData?.consumables.length ?? 0) / itemsPerPage,
   );
 
-  const onSubmitCreateDietPlan = async () => {
+  const onSubmitCreateDietPlan = async () : Promise<boolean> => {
     console.log("summited");
     let createTableRequest: CreateTableRequestType =
       {} as CreateTableRequestType;
@@ -52,15 +55,25 @@ export function DietPlanForm() {
       return {
         name: item.product,
         code: item.code,
-        nutriments: item.nutriments,
+        nutriments: item.nutriments ?? [],
         weight: 0,
         quantity: 0,
         allergies: [],
       } as ConsumableRequest;
     });
     console.log(createTableRequest);
-    const response = await api.post("/api/v1/plans/create", createTableRequest);
-    console.log("is respond back", response);
+    let isSucess = false;
+    try {
+      const response = await api.post("/api/v1/plans/create", createTableRequest);
+      setPlan();
+      isSucess = true;
+    } catch(e) {
+      console.log(e?.response.data.detail);
+      isSucess = false;
+      console.log("gs" + isSucess);
+      
+    }
+    return isSucess;
   };
   const addSelectedConsumables = (consumable: ExternalConsumable) => {
     setSelectedConsumables((prev) => [...prev, consumable]);
@@ -165,13 +178,7 @@ export function DietPlanForm() {
           </p>
         </>
       )}
-      <Button
-        variant="contained"
-        color="success"
-        onClick={onSubmitCreateDietPlan}
-      >
-        Submit
-      </Button>
+      <PositionedSnackbar onSubmit={onSubmitCreateDietPlan} alertText={"Diet plan created!"}/>
     </Field.Root>
   );
 }
@@ -214,6 +221,7 @@ export default function dietPlan() {
       <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-3xl font-bold text-gray-900">My Diet Plans</h1>
+          
           <p className="mt-2 text-sm text-gray-500">
             Create and manage your personal diet plans.
           </p>
@@ -232,7 +240,7 @@ export default function dietPlan() {
           <h2 className="mb-4 text-xl font-semibold text-gray-800">
             Create a Diet Plan
           </h2>
-          <DietPlanForm />
+          <DietPlanForm setPlan={setDietPlansData}/>
         </div>
       )}
       <section>
