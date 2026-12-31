@@ -1,0 +1,2 @@
+import{a as e}from"../../vinext-stage-runtime~virtual_vinext-response-stage~virtual_vinext-rsc-entry~cache-calla~kny3iy48-B5k1V0eB.js";var t=e(()=>{throw Error(`Unexpectedly client reference export 'default' is called on server`)},`be68c436b5ad`,`default`);export{t as default};
+//# sourceMappingURL=page-CYGQJmwU.js.map

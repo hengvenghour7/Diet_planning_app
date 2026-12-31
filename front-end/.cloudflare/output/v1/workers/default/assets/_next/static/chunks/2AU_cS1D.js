@@ -1,0 +1,1 @@
+function e(){let e=localStorage.getItem(`access_token`);if(!e)return null;try{let t=e.split(`.`);if(t.length!==3||!t.every(Boolean))return null;let n=t[1].replace(/-/g,`+`).replace(/_/g,`/`),r=JSON.parse(atob(n));return typeof r.id!=`string`||!r.id||r.exp!==void 0&&(typeof r.exp!=`number`||r.exp*1e3<=Date.now())?null:r.id}catch{return null}}export{e as t};

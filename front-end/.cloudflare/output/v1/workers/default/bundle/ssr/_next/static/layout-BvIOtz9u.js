@@ -1,0 +1,2 @@
+import{a as e}from"./rolldown-runtime-BWaJ3C7D.js";import{t}from"./react-BR9GQ9Ia.js";import{i as n,r}from"./navigation-E7SiwJvQ.js";import{t as i}from"./auth-BqPdUk9w.js";var a=e(t(),1);function o({children:e}){let t=n(),o=r(),[s,c]=(0,a.useState)(null);return(0,a.useEffect)(()=>{if(i())c(o);else{localStorage.removeItem(`access_token`),c(null);let e=o+window.location.search;t.replace(`/login?returnTo=${encodeURIComponent(e)}`)}},[o,t]),s===o?e:null}export{o as default};
+//# sourceMappingURL=layout-BvIOtz9u.js.map

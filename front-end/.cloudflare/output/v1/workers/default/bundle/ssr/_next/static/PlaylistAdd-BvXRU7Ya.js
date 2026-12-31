@@ -1,0 +1,2 @@
+import{t as e}from"./createSvgIcon-D8MTgEjf.js";import{t}from"./jsx-runtime-lTuChwRC.js";var n=t(),r=e((0,n.jsx)(`path`,{d:`M14 10H3v2h11zm0-4H3v2h11zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2zM3 16h7v-2H3z`}),`PlaylistAdd`);export{r as default};
+//# sourceMappingURL=PlaylistAdd-BvXRU7Ya.js.map
